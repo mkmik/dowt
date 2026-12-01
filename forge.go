@@ -133,7 +133,7 @@ const ghQuery = `query($owner: String!, $name: String!, $branch: String!) {
     pullRequests(headRefName: $branch, orderBy: {field: UPDATED_AT, direction: DESC}, first: 1) {
       nodes {
         number url title state isDraft isInMergeQueue reviewDecision
-        latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+        latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
     }
@@ -164,7 +164,10 @@ func ghReview(out []byte) (*review, error) {
 						LatestOpinionatedReviews struct {
 							Nodes []struct {
 								State  string
-								Author struct{ Login string }
+								Author struct {
+									Typename string `json:"__typename"`
+									Login    string
+								}
 							}
 						}
 						Commits struct {
@@ -193,13 +196,13 @@ func ghReview(out []byte) (*review, error) {
 	r := &review{Ref: "#" + strconv.Itoa(pr.Number), URL: pr.URL, Title: pr.Title, State: strings.ToLower(pr.State)}
 	// Whoever's latest say was an approval, which is what github counts: one
 	// who approved and then asked for changes hasn't approved it.
-	var names []string
+	var a approvers
 	for _, rv := range pr.LatestOpinionatedReviews.Nodes {
 		if rv.State == "APPROVED" {
-			names = append(names, rv.Author.Login)
+			a.add(rv.Author.Login, rv.Author.Typename == "Bot")
 		}
 	}
-	r.Approvers = strings.Join(names, ", ")
+	r.Approvers = a.String()
 	if r.State != "open" {
 		return r, nil
 	}
@@ -229,7 +232,7 @@ func ghReview(out []byte) (*review, error) {
 const glabQuery = `query($project: ID!, $branch: String!) {
   project(fullPath: $project) {
     mergeRequests(sourceBranches: [$branch], sort: UPDATED_DESC, first: 1) {
-      nodes { iid title webUrl state draft approved approvedBy { nodes { username name } } detailedMergeStatus autoMergeStrategy headPipeline { status } }
+      nodes { iid title webUrl state draft approved approvedBy { nodes { username name bot } } detailedMergeStatus autoMergeStrategy headPipeline { status } }
     }
   }
 }`
@@ -244,6 +247,24 @@ func glabLookup(dir, host, project, branch string) (*review, error) {
 	return glabReview(out)
 }
 
+// approvers lists who approved, people before bots: the badge is cut short,
+// and a bot's approval is the one least worth reading first.
+type approvers struct{ people, bots []string }
+
+// botName catches the bots the forge doesn't flag: service accounts named so.
+// ponytail: names only; a list of known bots if these miss some.
+var botName = regexp.MustCompile(`(?i)(^|[-_.\[])bot\]?$|^svc[-_]`)
+
+func (a *approvers) add(name string, bot bool) {
+	if bot || botName.MatchString(name) {
+		a.bots = append(a.bots, name)
+	} else {
+		a.people = append(a.people, name)
+	}
+}
+
+func (a approvers) String() string { return strings.Join(append(a.people, a.bots...), ", ") }
+
 // tokenBot is the username gitlab makes up for an access token's bot user.
 var tokenBot = regexp.MustCompile(`^(group|project)_\d+_bot_`)
 
@@ -256,7 +277,10 @@ func glabReview(out []byte) (*review, error) {
 						IID, Title, WebURL, State string
 						Draft, Approved           bool
 						ApprovedBy                struct {
-							Nodes []struct{ Username, Name string }
+							Nodes []struct {
+								Username, Name string
+								Bot            bool
+							}
 						}
 						DetailedMergeStatus string
 						AutoMergeStrategy   string
@@ -278,14 +302,15 @@ func glabReview(out []byte) (*review, error) {
 	}
 	mr := resp.Data.Project.MergeRequests.Nodes[0]
 	r := &review{Ref: "!" + mr.IID, URL: mr.WebURL, Title: mr.Title, State: mr.State}
-	var names []string
+	var a approvers
 	for _, u := range mr.ApprovedBy.Nodes {
-		if tokenBot.MatchString(u.Username) {
-			u.Username = u.Name
+		name := u.Username
+		if tokenBot.MatchString(name) {
+			name = u.Name
 		}
-		names = append(names, u.Username)
+		a.add(name, u.Bot || tokenBot.MatchString(u.Username))
 	}
-	r.Approvers = strings.Join(names, ", ")
+	r.Approvers = a.String()
 	switch mr.State {
 	case "opened":
 		r.State = "open"
