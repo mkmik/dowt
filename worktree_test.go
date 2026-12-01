@@ -423,8 +423,8 @@ func TestRoots(t *testing.T) {
 	}
 }
 
-// badge puts the review's link on the Space, for dense to find it by, keeps
-// other badges and annotations, and takes the link off once there's no review.
+// badge puts the review's link and the branch on the Space, for dense to find
+// it by, keeps other badges and annotations, and takes each off once gone.
 func TestBadgeSetsReviewLink(t *testing.T) {
 	var patches []string
 	obj := `{"metadata":{"resourceVersion":"7","annotations":{"other":"x"}},"spec":{"workingDir":"/w","badges":[{"text":"mine"}]}}`
@@ -441,12 +441,12 @@ func TestBadgeSetsReviewLink(t *testing.T) {
 	json.Unmarshal([]byte(obj), &sp)
 	d.spaces = map[string]space{"wt": sp}
 
-	d.badge("/w", "☐", "https://x/pull/1")
-	obj = `{"metadata":{"resourceVersion":"7","annotations":{"other":"x","link.den.mkm.pub/review":"https://x/pull/1"}},"spec":{"workingDir":"/w","badges":[{"text":"mine"},{"text":"☐"}]}}`
-	d.badge("/w", "☐", "https://x/pull/1") // no change, no write
-	d.badge("/w", "", "")
+	d.badge("/w", "☐", "https://x/pull/1", "mkm/b")
+	obj = `{"metadata":{"resourceVersion":"7","annotations":{"other":"x","link.den.mkm.pub/review":"https://x/pull/1","git.den.mkm.pub/branch":"mkm/b"}},"spec":{"workingDir":"/w","badges":[{"text":"mine"},{"text":"☐"}]}}`
+	d.badge("/w", "☐", "https://x/pull/1", "mkm/b") // no change, no write
+	d.badge("/w", "", "", "mkm/b")
 	want := []string{
-		`{"metadata":{"annotations":{"link.den.mkm.pub/review":"https://x/pull/1"},"resourceVersion":"7"},"spec":{"badges":[{"text":"mine"},{"text":"☐"}]}}`,
+		`{"metadata":{"annotations":{"git.den.mkm.pub/branch":"mkm/b","link.den.mkm.pub/review":"https://x/pull/1"},"resourceVersion":"7"},"spec":{"badges":[{"text":"mine"},{"text":"☐"}]}}`,
 		`{"metadata":{"annotations":{"link.den.mkm.pub/review":null},"resourceVersion":"7"},"spec":{"badges":[{"text":"mine"}]}}`,
 	}
 	if !slices.Equal(patches, want) {

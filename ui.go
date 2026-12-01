@@ -346,7 +346,7 @@ func (d *dowt) poll() {
 					})
 					if showErr != nil || !goodAt.IsZero() {
 						dirty := show != nil && show.State == "merged" && gitOut(dir, "status", "--porcelain") != ""
-						d.badge(dir, glyph(show, showErr, dirty), link)
+						d.badge(dir, glyph(show, showErr, dirty), link, branch)
 					}
 					if stale {
 						d.poll()
@@ -374,6 +374,12 @@ func (d *dowt) poll() {
 // or sidebar filter finds the Space. The kind is what the link is, not who
 // writes it, so ccwt can write the same one and the two agree.
 const reviewLink = "link.den.mkm.pub/review"
+
+// branchNote is the annotation that names the branch checked out in a Space's
+// worktree, for finding Spaces by branch. The worktree's path is already the
+// Space's spec.workingDir. An annotation, not a label: label values can't hold
+// the "/" most branch names have.
+const branchNote = "git.den.mkm.pub/branch"
 
 // unknownAfter is how long lookups have to go on failing before the badge
 // says "?", as ccwt's does.
@@ -410,11 +416,11 @@ func glyph(r *review, err error, dirty bool) string {
 }
 
 // badge swaps our badge on every Space on dir for g, or takes it off for "",
-// and sets the Space's reviewLink to link, the review's URL, or takes it off
-// for "". It writes nothing when that changes nothing. The resourceVersion goes with
+// and sets the Space's reviewLink to link, the review's URL, and its
+// branchNote to branch, taking either off for "". It writes nothing when that changes nothing. The resourceVersion goes with
 // the write, so a badge someone else added meanwhile isn't written over: that
 // write fails, and the next lookup tries again.
-func (d *dowt) badge(dir, g, link string) {
+func (d *dowt) badge(dir, g, link, branch string) {
 	type badge struct {
 		Text string `json:"text"`
 		Tone string `json:"tone,omitempty"`
@@ -450,17 +456,23 @@ func (d *dowt) badge(dir, g, link string) {
 		if g != "" {
 			badges = append(badges, badge{Text: g})
 		}
-		if slices.Equal(badges, sp.Spec.Badges) && sp.Metadata.Annotations[reviewLink] == link {
-			continue
+		want := map[string]string{reviewLink: link, branchNote: branch}
+		annotations := map[string]any{}
+		for k, v := range want {
+			if sp.Metadata.Annotations[k] != v {
+				annotations[k] = v
+				if v == "" {
+					annotations[k] = nil // null takes it off
+				}
+			}
 		}
-		var linkValue any // null takes it off
-		if link != "" {
-			linkValue = link
+		if slices.Equal(badges, sp.Spec.Badges) && len(annotations) == 0 {
+			continue
 		}
 		err := d.dn.do(http.MethodPatch, "spaces/"+name, map[string]any{
 			"metadata": map[string]any{
 				"resourceVersion": sp.Metadata.ResourceVersion,
-				"annotations":     map[string]any{reviewLink: linkValue},
+				"annotations":     annotations,
 			},
 			"spec": map[string]any{"badges": badges},
 		}, nil)
