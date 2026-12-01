@@ -48,6 +48,10 @@ other `link.den.mkm.pub/<kind>` annotation works the same way, such as an
 
     dennet annotate space <space> link.den.mkm.pub/issue=https://…/browse/KEY-1
 
+dowt also puts the worktree's branch on the Space, in the annotation
+`git.den.mkm.pub/branch`. The worktree's path is already there, as the
+Space's `spec.workingDir`.
+
 To keep "merged" true to the forge, dowt fetches `main` (`master` where there
 is no `main`) from `origin` every minute, in the repo of each worktree a Space
 is on, and at once when a review comes back merged while its ✓ is still grey.
