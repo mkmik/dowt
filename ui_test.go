@@ -112,3 +112,34 @@ func TestRedrawSkipsUnchanged(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// A forge's review links are opened at its web_url, and only its.
+func TestWebURL(t *testing.T) {
+	file := t.TempDir() + "/config.toml"
+	if c, err := loadConfig(file); err != nil || c.open("https://g/a") != "https://g/a" {
+		t.Fatalf("with no config: %v", err)
+	}
+	os.WriteFile(file, []byte(`
+[forge."gitlab.example.com"]
+web_url = "http://127.0.0.1:7777"
+[forge."git.example.com"]
+web_url = "http://review/sub/"
+`), 0o644)
+	c, err := loadConfig(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for u, want := range map[string]string{
+		"https://gitlab.example.com/g/p/-/merge_requests/1#note_2": "http://127.0.0.1:7777/g/p/-/merge_requests/1#note_2",
+		"https://git.example.com/g/p/-/merge_requests/3":           "http://review/sub/g/p/-/merge_requests/3",
+		"https://github.com/o/r/pull/4":                            "https://github.com/o/r/pull/4",
+	} {
+		if got := c.open(u); got != want {
+			t.Errorf("open(%s) = %s, want %s", u, got, want)
+		}
+	}
+	os.WriteFile(file, []byte("[forge.\"g\"]\nweb_url = \"127.0.0.1:7777\"\n"), 0o644)
+	if _, err := loadConfig(file); err == nil {
+		t.Error("a web_url with no scheme is taken")
+	}
+}

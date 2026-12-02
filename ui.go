@@ -49,6 +49,8 @@ type dowt struct {
 	// kept in startFile (none when "") so the sheet offers it again.
 	start     start
 	startFile string
+
+	cfg config
 }
 
 // start is the +'s command, and whether to run it in the new worktree's terminal.
@@ -738,7 +740,7 @@ func (d *dowt) view(surface string) []any {
 		children = append(children, "badges", "link_text")
 		if r.URL != "" { // dense refuses an openUrl of ""
 			c = append(c, map[string]any{"id": "link", "component": "Button", "variant": "borderless", "child": "link_text",
-				"action": map[string]any{"functionCall": map[string]any{"@call": "openUrl", "args": map[string]any{"url": r.URL}}}})
+				"action": map[string]any{"functionCall": map[string]any{"@call": "openUrl", "args": map[string]any{"url": d.cfg.open(r.URL)}}}})
 			children[len(children)-1] = "link"
 		}
 	}

@@ -59,6 +59,26 @@ is on, and at once when a review comes back merged while its ✓ is still grey.
 Worktrees, branches and locks are laid out as ccwt lays them out, so the two
 work on each other's worktrees.
 
+## Config
+
+dowt reads `~/.config/dowt/config.toml` (`$XDG_CONFIG_HOME/dowt`, or
+`-config`), if there is one. Settings are per forge, under the forge's host,
+as `origin` points at it.
+
+**`web_url`** is where the panel opens that forge's reviews, instead of on
+the forge, such as a local code review tool. The review's link keeps its
+path; only its scheme and host change:
+
+    [forge."gitlab-master.nvidia.com"]
+    web_url = "http://127.0.0.1:7777"
+
+opens `https://gitlab-master.nvidia.com/g/p/-/merge_requests/1` as
+`http://127.0.0.1:7777/g/p/-/merge_requests/1`.
+
+It changes only the link the panel's button opens. dowt still talks to the
+forge itself, and the `link.den.mkm.pub/review` annotation keeps the
+forge's link, so pasting one into dense still finds the Space.
+
 ## How it works
 
 dowt is a controller. It watches dennet's Spaces and Surfaces. For each

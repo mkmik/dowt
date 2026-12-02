@@ -16,14 +16,18 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 const (
@@ -41,7 +45,16 @@ func main() {
 	sock := flag.String("socket", filepath.Join(state, "dennet", "dennet.sock"), "dennet's socket")
 	ns := flag.String("namespace", "default", "namespace whose Spaces get a panel")
 	endpoint := flag.String("endpoint", filepath.Join(state, "dense", "ext", extName+".sock"), "socket dowt listens on, for dense")
+	cfgDir := filepath.Join(home, ".config") // as state: not ~/Library on macOS
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+		cfgDir = d
+	}
+	cfgFile := flag.String("config", filepath.Join(cfgDir, "dowt", "config.toml"), "dowt's config file")
 	flag.Parse()
+	cfg, err := loadConfig(*cfgFile)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	os.MkdirAll(filepath.Dir(*endpoint), 0o700)
 	// Before the socket: a second dowt would take it from the first, which
@@ -63,6 +76,7 @@ func main() {
 			return (&net.Dialer{}).DialContext(ctx, "unix", *sock)
 		}}},
 	}, *endpoint)
+	d.cfg = cfg
 	d.startFile = filepath.Join(state, "dowt", "start.json")
 	d.start = loadStart(d.startFile)
 
@@ -396,3 +410,43 @@ func shellCommand(cmd string) []string {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// config is dowt's config file, config.toml in $XDG_CONFIG_HOME/dowt.
+type config struct {
+	// Forge is per forge, by its host, as origin points at it.
+	Forge map[string]forge `toml:"forge"`
+}
+
+type forge struct {
+	// WebURL is where the panel opens this forge's reviews: a review's link
+	// with its scheme and host swapped for WebURL's, such as a local code
+	// review tool. Only that link: dowt still asks the forge itself, and puts
+	// the forge's link on the Space, so pasting it into dense finds the Space.
+	WebURL string `toml:"web_url"`
+}
+
+// loadConfig is the config in file; none when there is no file.
+func loadConfig(file string) (config, error) {
+	var c config
+	if _, err := toml.DecodeFile(file, &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return c, err
+	}
+	for host, f := range c.Forge {
+		if u, err := url.Parse(f.WebURL); f.WebURL != "" && (err != nil || u.Scheme == "" || u.Host == "") {
+			return c, fmt.Errorf("%s: forge %q: web_url %q is not an absolute URL", file, host, f.WebURL)
+		}
+	}
+	return c, nil
+}
+
+// open is the link the panel opens for the review link link.
+func (c config) open(link string) string {
+	u, err := url.Parse(link)
+	if err != nil || c.Forge[u.Host].WebURL == "" {
+		return link
+	}
+	w, _ := url.Parse(c.Forge[u.Host].WebURL) // checked by loadConfig
+	w = w.JoinPath(u.Path)
+	w.RawQuery, w.Fragment = u.RawQuery, u.Fragment
+	return w.String()
+}
