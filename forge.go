@@ -28,6 +28,10 @@ type review struct {
 	// Queued is an open one on a merge train (GitLab) or in the merge queue
 	// (GitHub): the pipeline running is the train's, and nothing is on you.
 	Queued bool
+	// AutoMerge is what an open one does by itself once its checks pass
+	// ("merge train": join it; "merge"), "" if nothing: set, merging is not
+	// on you, but the pipeline running is still its own.
+	AutoMerge string
 }
 
 // noReview is lookup's error when there is nothing to ask the forge about, as
@@ -323,12 +327,16 @@ func glabReview(out []byte) (*review, error) {
 	if mr.Draft {
 		r.State = "draft"
 	}
-	// On the train, or waiting on a pipeline to join it; unless gitlab has
-	// a plainer answer, as ccwt's "merge train" status has it.
-	switch mr.DetailedMergeStatus {
-	case "MERGEABLE", "CONFLICT", "NOT_APPROVED", "DISCUSSIONS_NOT_RESOLVED":
-	default:
-		r.Queued = strings.Contains(mr.AutoMergeStrategy, "merge_train")
+	// merge_train is on the train; add_to_merge_train_when_checks_pass (or
+	// _pipeline_succeeds) is waiting for its own pipeline and approvals to
+	// join it, which is no train running yet. gitlab_fake_test.go has how.
+	switch s := mr.AutoMergeStrategy; {
+	case s == "merge_train":
+		r.Queued = true
+	case strings.HasPrefix(s, "add_to_merge_train"):
+		r.AutoMerge = "merge train"
+	case s != "": // merge_when_checks_pass, merge_when_pipeline_succeeds
+		r.AutoMerge = "merge"
 	}
 	r.Approval = "pending"
 	if mr.Approved {
