@@ -32,6 +32,12 @@ Every Space gets a small panel in the sidebar box named `details`:
     saying why, with **Remove anyway**. Safety is checked again every 30
     seconds, and once more by the removal itself.
 
+dowt keeps every live Space's review and safety fresh, not only the ones on
+screen: a review is asked for again every 2 minutes while its panel is shown
+and every 5 minutes otherwise (safety: 30 seconds and 2 minutes). So the
+badges stay true in the background, and a panel shows what's known at once
+when you switch to it, without waiting on the forge.
+
 Each Space also gets a badge in dense's sidebar, the same ones ccwt puts
 there: `✓` merged (`±` if the worktree has uncommitted changes); while it is
 open, `☐` waiting on review, `■` on a merge train or in the merge queue, `▣`

@@ -19,11 +19,15 @@ import (
 
 const (
 	denseCatalog = "https://dense.mkm.pub/a2ui/v1/catalog.json"
-	// refreshEvery is how old a review may get before it is asked for again.
-	refreshEvery = 2 * time.Minute
+	// refreshEvery is how old a review may get before it is asked for again,
+	// and hiddenRefreshEvery the same for a Space whose panel no frontend
+	// shows: its badge and panel are kept fresh too, only less often.
+	refreshEvery       = 2 * time.Minute
+	hiddenRefreshEvery = 5 * time.Minute
 	// recheckEvery is how old the answer to "is removing it safe?" may get:
 	// sooner than a review, as a worktree gets dirty and agents start and stop.
-	recheckEvery = 30 * time.Second
+	recheckEvery       = 30 * time.Second
+	hiddenRecheckEvery = 2 * time.Minute
 	// lookups is how many gh/glab lookups may run at once.
 	lookups = 4
 	// fetchEvery is how often origin's main is fetched in the repos of the
@@ -284,88 +288,95 @@ func (d *dowt) roots() []string {
 	return roots
 }
 
-// poll looks up again every shown panel's review that is older than
-// refreshEvery, and asks again whether its worktree is safe to remove once
-// that answer is older than recheckEvery.
-//
-// ponytail: dense subscribes every panel, shown or not, so this is every
-// Space's review; ask dense for the shown ones if gh/glab start to complain.
+// poll looks up again the review of every live Space, and asks again whether
+// its worktree is safe to remove, once those answers are older than
+// refreshEvery and recheckEvery, or hiddenRefreshEvery and hiddenRecheckEvery
+// for a Space no frontend shows: dense subscribes only the panels shown
+// lately, and a panel shown again must not wait on the forge to be right.
 func (d *dowt) poll() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	shown := map[string]bool{}
 	for _, names := range d.subs {
 		for name := range names {
-			dir := d.dirOf(name)
-			if dir == "" {
-				continue
-			}
-			st := d.status[dir]
-			if st == nil {
-				st = &status{}
-				d.status[dir] = st
-			}
-			if !st.busy && time.Since(st.at) >= refreshEvery {
-				st.busy = true
-				go func() {
-					branch := gitOut(dir, "branch", "--show-current")
-					d.update(dir, func(st *status) { st.branch = branch })
-					d.sem <- struct{}{}
-					branch, r, err := lookup(dir)
-					<-d.sem
-					// Merged on the forge, not by the last check: origin/main
-					// may not have it yet. Fetch it now, and ask again.
-					d.mu.Lock()
-					stale := d.status[dir].unsafe != ""
-					d.mu.Unlock()
-					root, wt := worktreeOf(dir)
-					stale = stale && wt != "" && r != nil && r.State == "merged"
+			shown[d.dirOf(name)] = true
+		}
+	}
+	for _, sp := range d.spaces {
+		dir := sp.Spec.WorkingDir
+		if dir == "" || sp.Spec.Archived {
+			continue
+		}
+		refresh, recheck := hiddenRefreshEvery, hiddenRecheckEvery
+		if shown[dir] {
+			refresh, recheck = refreshEvery, recheckEvery
+		}
+		st := d.status[dir]
+		if st == nil {
+			st = &status{}
+			d.status[dir] = st
+		}
+		if !st.busy && time.Since(st.at) >= refresh {
+			st.busy = true
+			go func() {
+				branch := gitOut(dir, "branch", "--show-current")
+				d.update(dir, func(st *status) { st.branch = branch })
+				d.sem <- struct{}{}
+				branch, r, err := lookup(dir)
+				<-d.sem
+				// Merged on the forge, not by the last check: origin/main
+				// may not have it yet. Fetch it now, and ask again.
+				d.mu.Lock()
+				stale := d.status[dir].unsafe != ""
+				d.mu.Unlock()
+				root, wt := worktreeOf(dir)
+				stale = stale && wt != "" && r != nil && r.State == "merged"
+				if stale {
+					fetchMain(root)
+				}
+				var show *review
+				var showErr error
+				var goodAt time.Time
+				var link string
+				d.update(dir, func(st *status) {
+					st.branch, st.review, st.err, st.at, st.busy = branch, r, err, time.Now(), false
 					if stale {
-						fetchMain(root)
+						st.checked = time.Time{}
 					}
-					var show *review
-					var showErr error
-					var goodAt time.Time
-					var link string
-					d.update(dir, func(st *status) {
-						st.branch, st.review, st.err, st.at, st.busy = branch, r, err, time.Now(), false
-						if stale {
-							st.checked = time.Time{}
-						}
-						if _, none := errors.AsType[noReview](err); err == nil || none {
-							st.failing, st.good, st.goodAt = time.Time{}, r, st.at
-						} else if st.failing.IsZero() {
-							st.failing = st.at
-						}
-						// A failed lookup is no news: the badge goes on with the
-						// last good one until the failures have lasted unknownAfter.
-						show, goodAt = st.good, st.goodAt
-						if st.good != nil {
-							link = st.good.URL
-						}
-						if !st.failing.IsZero() && time.Since(st.failing) >= unknownAfter {
-							show, showErr = nil, err
-						}
-					})
-					if showErr != nil || !goodAt.IsZero() {
-						dirty := show != nil && show.State == "merged" && gitOut(dir, "status", "--porcelain") != ""
-						d.badge(dir, glyph(show, showErr, dirty), link, branch)
+					if _, none := errors.AsType[noReview](err); err == nil || none {
+						st.failing, st.good, st.goodAt = time.Time{}, r, st.at
+					} else if st.failing.IsZero() {
+						st.failing = st.at
 					}
-					if stale {
-						d.poll()
+					// A failed lookup is no news: the badge goes on with the
+					// last good one until the failures have lasted unknownAfter.
+					show, goodAt = st.good, st.goodAt
+					if st.good != nil {
+						link = st.good.URL
 					}
-				}()
-			}
-			if root, wt := worktreeOf(dir); wt != "" && !st.checking && time.Since(st.checked) >= recheckEvery {
-				st.checking = true
-				go func() {
-					d.sem <- struct{}{}
-					err := d.unsafe(root, wt)
-					<-d.sem
-					d.update(dir, func(st *status) {
-						st.unsafe, st.checked, st.checking = errText(err), time.Now(), false
-					})
-				}()
-			}
+					if !st.failing.IsZero() && time.Since(st.failing) >= unknownAfter {
+						show, showErr = nil, err
+					}
+				})
+				if showErr != nil || !goodAt.IsZero() {
+					dirty := show != nil && show.State == "merged" && gitOut(dir, "status", "--porcelain") != ""
+					d.badge(dir, glyph(show, showErr, dirty), link, branch)
+				}
+				if stale {
+					d.poll()
+				}
+			}()
+		}
+		if root, wt := worktreeOf(dir); wt != "" && !st.checking && time.Since(st.checked) >= recheck {
+			st.checking = true
+			go func() {
+				d.sem <- struct{}{}
+				err := d.unsafe(root, wt)
+				<-d.sem
+				d.update(dir, func(st *status) {
+					st.unsafe, st.checked, st.checking = errText(err), time.Now(), false
+				})
+			}()
 		}
 	}
 }
