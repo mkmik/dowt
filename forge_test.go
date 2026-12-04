@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -83,7 +85,7 @@ func TestGLabReview(t *testing.T) {
 		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"opened","draft":true,"headPipeline":{"status":"FAILED"}}]}}}}`:                                                                                                                            {Ref: "!7", State: "draft", Approval: "pending", CI: "failed"},
 		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"merged","headPipeline":{"status":"SUCCESS"}}]}}}}`:                                                                                                                                        {Ref: "!7", State: "merged"},
 		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"opened","detailedMergeStatus":"CI_STILL_RUNNING","autoMergeStrategy":"merge_train","headPipeline":{"status":"RUNNING"}}]}}}}`:                                                             {Ref: "!7", State: "open", Approval: "pending", CI: "running", Queued: true},
-		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"opened","detailedMergeStatus":"NOT_APPROVED","autoMergeStrategy":"merge_train"}]}}}}`:                                                                                                     {Ref: "!7", State: "open", Approval: "pending"},
+		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"opened","approved":true,"detailedMergeStatus":"CI_STILL_RUNNING","autoMergeStrategy":"add_to_merge_train_when_checks_pass","headPipeline":{"status":"RUNNING"}}]}}}}`:                     {Ref: "!7", State: "open", Approval: "approved", CI: "running", AutoMerge: "merge train"},
 		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"merged","approvedBy":{"nodes":[{"username":"project_123_bot_0123abcd","name":"ci[bot]"},{"username":"renovate","name":"Renovate","bot":true},{"username":"alice","name":"Alice"}]}}]}}}}`: {Ref: "!7", State: "merged", Approvers: "alice, ci[bot], renovate"},
 		`{"data":{"project":{"mergeRequests":{"nodes":[{"iid":"7","state":"opened","headPipeline":{"status":"WAITING_FOR_CALLBACK"}}]}}}}`:                                                                                                                           {Ref: "!7", State: "open", Approval: "pending", CI: "waiting for callback"},
 	} {
@@ -170,4 +172,160 @@ func TestLockOnce(t *testing.T) {
 		t.Errorf("after the first let go: %v", err)
 	}
 	held.Close()
+}
+
+// What dowt shows of an MR as it goes through GitLab, asked as dowt asks
+// (glabQuery) of a fake GitLab that does what GitLab does.
+func TestGitLabStories(t *testing.T) {
+	type step struct{ do, glyph, badges string }
+	for name, steps := range map[string][]step{
+		// Set to auto-merge while its pipeline runs: no train yet.
+		"auto-merge, then the train": {
+			{"approve", "▣", "open|approved by alice!|CI running"},
+			{"autoMerge", "▣", "open|approved by alice|CI running, then merge train"},
+			{"pass", "■", "open|approved by alice|merge train running"},
+			{"trainPass", "✓", "merged|approved by alice"},
+		},
+		"auto-merge waits for approval": {
+			{"autoMerge", "▣", "open|needs approval|CI running, then merge train"},
+			{"pass", "☐", "open|needs approval|CI passed, then merge train"},
+			{"approve", "■", "open|approved by alice|merge train running"},
+		},
+		"its own pipeline fails": {
+			{"autoMerge", "▣", "open|needs approval|CI running, then merge train"},
+			{"fail", "☒", "open|needs approval|CI failed"},
+		},
+		"off the train": {
+			{"approve", "▣", "open|approved by alice!|CI running"},
+			{"pass", "☐", "open|approved by alice!|CI passed"},
+			{"autoMerge", "■", "open|approved by alice|merge train running"},
+			{"trainFail", "☒", "open|approved by alice!|CI failed"},
+			{"push", "▣", "open|approved by alice!|CI running"},
+			{"pass", "☐", "open|approved by alice!|CI passed"},
+			{"autoMerge", "■", "open|approved by alice|merge train running"},
+			{"unapprove", "☐", "open|needs approval|CI canceled"},
+		},
+		"merged by hand": {
+			{"approve", "▣", "open|approved by alice!|CI running"},
+			{"pass", "☐", "open|approved by alice!|CI passed"},
+			{"merge", "✓", "merged|approved by alice"},
+		},
+		"draft": {
+			{"draft", "▣", "draft|needs approval|CI running"},
+			{"autoMerge", "", ""}, // can't
+		},
+	} {
+		g := &fakeGitLab{project: "g/p", branch: "b", mr: &fakeMR{state: "opened", pipeline: "RUNNING"}}
+		for _, s := range steps {
+			if !fakeActions[s.do](g.mr) {
+				if s.glyph != "" || s.badges != "" {
+					t.Fatalf("%s: %s can't happen", name, s.do)
+				}
+				continue
+			}
+			r, err := glabReview(g.graphql(glabQuery, map[string]string{"project": "g/p", "branch": "b"}))
+			if err != nil {
+				t.Fatalf("%s: %s: %v", name, s.do, err)
+			}
+			var badges []string
+			for _, b := range reviewBadges(r) {
+				badges = append(badges, b.text+map[string]string{"warn": "!", "error": "!!"}[b.kind])
+			}
+			// Colors are asked of approval only; CI failed is red, said by its glyph.
+			got := strings.ReplaceAll(strings.Join(badges, "|"), "failed!!", "failed")
+			if g := glyph(r, nil, false); g != s.glyph || got != s.badges {
+				t.Errorf("%s: after %s: %s %s; want %s %s", name, s.do, g, got, s.glyph, s.badges)
+			}
+		}
+	}
+}
+
+// The fake answers what GitLab answers, and only that.
+func TestFakeGitLabGraphQL(t *testing.T) {
+	g := &fakeGitLab{project: "g/p", branch: "b", mr: &fakeMR{state: "opened"}}
+	for vars, want := range map[[2]string]string{
+		{"g/p", "b"}:     `{"data":{"project":{"mergeRequests":{"nodes":[{"headPipeline":null,"iid":"7"}]}}}}`,
+		{"g/p", "other"}: `{"data":{"project":{"mergeRequests":{"nodes":[]}}}}`,
+		{"g/x", "b"}:     `{"data":{"project":null}}`,
+	} {
+		q := `query($project: ID!, $branch: String!) { project(fullPath: $project) { mergeRequests(sourceBranches: [$branch], first: 1) { nodes { iid headPipeline { status } } } } }`
+		if got := string(g.graphql(q, map[string]string{"project": vars[0], "branch": vars[1]})); got != want {
+			t.Errorf("%v: %s; want %s", vars, got, want)
+		}
+	}
+	if _, err := glabReview(g.graphql(`{ project { mergeRequests { nodes { mergeTrain } } } }`, map[string]string{"project": "g/p", "branch": "b"})); err == nil {
+		t.Error("a field GitLab doesn't have should be an error")
+	}
+}
+
+// fakeSeen is what TestFakeGitLabIsGitLab compares of an MR: all of what
+// GitLab says of where it stands, nothing of which one it is.
+const fakeSeen = `{ state draft approved detailedMergeStatus autoMergeStrategy autoMergeEnabled headPipeline { status } mergeTrainCar { status pipeline { status } } }`
+
+// TestFakeGitLabIsGitLab: every state real GitLab was seen to have an MR in
+// (testdata/gitlab.jsonl) is one the fake gets to, by what can happen to an
+// MR from its opening. With DOWT_GITLAB=host/group/project (glab logged in
+// there), the MRs open in that project now, and the last merged, are seen
+// too, and with -update kept in testdata/gitlab.jsonl.
+func TestFakeGitLabIsGitLab(t *testing.T) {
+	const file = "testdata/gitlab.jsonl"
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := strings.Fields(string(b))
+	if hp := os.Getenv("DOWT_GITLAB"); hp != "" {
+		host, project, _ := strings.Cut(hp, "/")
+		for _, state := range []string{"opened", "merged"} {
+			out, err := run(".", "glab", "api", "graphql", "--hostname", host, "-f", "project="+project, "-f", "state="+state, "-f",
+				`query=query($project: ID!, $state: MergeRequestState!) { project(fullPath: $project) { mergeRequests(state: $state, sort: UPDATED_DESC, first: 100) { nodes `+fakeSeen+` } } }`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resp struct {
+				Data struct {
+					Project struct{ MergeRequests struct{ Nodes []any } }
+				}
+			}
+			if err := json.Unmarshal(out, &resp); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range resp.Data.Project.MergeRequests.Nodes {
+				j, _ := json.Marshal(n)
+				seen = append(seen, string(j))
+			}
+		}
+		slices.Sort(seen)
+		seen = slices.Compact(seen)
+		if *update {
+			if err := os.WriteFile(file, []byte(strings.Join(seen, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Every state the fake gets to.
+	reached := map[string]bool{}
+	todo := []fakeMR{{state: "opened", pipeline: "RUNNING"}}
+	for len(todo) > 0 {
+		m := todo[0]
+		todo = todo[1:]
+		n, _ := pick(m.node(), selections(fakeSeen))
+		j, _ := json.Marshal(n)
+		if reached[string(j)] {
+			continue
+		}
+		reached[string(j)] = true
+		for _, do := range fakeActions {
+			next := m
+			if do(&next) {
+				todo = append(todo, next)
+			}
+		}
+	}
+	for _, s := range seen {
+		if !reached[s] {
+			t.Errorf("GitLab has an MR so, the fake none: %s", s)
+		}
+	}
 }

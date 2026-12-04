@@ -664,6 +664,51 @@ func (d *dowt) update(dir string, change func(*status)) {
 	d.redraw(dir)
 }
 
+// reviewBadge is one of the badges a review gets on its panel.
+type reviewBadge struct{ id, kind, text string }
+
+// reviewBadges are what the panel says of r: its state, its approval and its
+// CI. Color only what asks for attention: red is broken, yellow is my move,
+// green is done. The normal path (open, CI passed) stays grey.
+func reviewBadges(r *review) []reviewBadge {
+	b := []reviewBadge{{"state", map[string]string{"merged": "ok"}[r.State], r.State}}
+	if r.Approval != "" || r.Approvers != "" {
+		kind, label := "", "needs approval"
+		switch r.Approval {
+		case "approved", "": // "": in or dropped, and who let it in is still worth knowing
+			label = "approved"
+			if r.State == "open" && !r.Queued && r.AutoMerge == "" { // merging is on me now
+				kind = "warn"
+			}
+		case "changes":
+			kind, label = "warn", "changes requested"
+		}
+		if r.Approvers != "" { // who, as ccwt's APPROVED column says
+			if label == "approved" {
+				label = "approved by " + r.Approvers
+			} else {
+				label += ", approved by " + r.Approvers
+			}
+		}
+		b = append(b, reviewBadge{"approval", kind, label})
+	}
+	switch {
+	case r.Queued: // the pipeline is the train's: say that, not "CI running"
+		label := "in merge queue"
+		if strings.HasPrefix(r.Ref, "!") { // GitLab's
+			label = "merge train running"
+		}
+		b = append(b, reviewBadge{"ci", "", label})
+	case r.CI != "":
+		label := "CI " + r.CI
+		if r.AutoMerge != "" && r.CI != "failed" {
+			label += ", then " + r.AutoMerge
+		}
+		b = append(b, reviewBadge{"ci", map[string]string{"failed": "error", "manual": "warn"}[r.CI], label})
+	}
+	return b
+}
+
 // view is a panel's components, all of them, every time: updateComponents
 // replaces by id, and what root no longer lists isn't drawn. Call with d.mu held.
 func (d *dowt) view(surface string) []any {
@@ -707,42 +752,9 @@ func (d *dowt) view(surface string) []any {
 	case r == nil:
 		c, children = append(c, text("msg", "no PR/MR yet")), append(children, "msg")
 	default:
-		badges := []string{"state"}
-		// Color only what asks for attention: red is broken, yellow is my
-		// move, green is done. The normal path (open, CI passed) stays grey.
-		c = append(c, badge("state", map[string]string{"merged": "ok"}[r.State], r.State))
-		if r.Approval != "" || r.Approvers != "" {
-			badges = append(badges, "approval")
-			kind, label := "", "needs approval"
-			switch r.Approval {
-			case "approved", "": // "": in or dropped, and who let it in is still worth knowing
-				label = "approved"
-				if r.State == "open" && !r.Queued { // merging is on me now
-					kind = "warn"
-				}
-			case "changes":
-				kind, label = "warn", "changes requested"
-			}
-			if r.Approvers != "" { // who, as ccwt's APPROVED column says
-				if label == "approved" {
-					label = "approved by " + r.Approvers
-				} else {
-					label += ", approved by " + r.Approvers
-				}
-			}
-			c = append(c, badge("approval", kind, label))
-		}
-		if r.Queued { // the pipeline is the train's: say that, not "CI running"
-			badges = append(badges, "ci")
-			label := "in merge queue"
-			if strings.HasPrefix(r.Ref, "!") { // GitLab's
-				label = "merge train running"
-			}
-			c = append(c, badge("ci", "", label))
-		} else if r.CI != "" {
-			badges = append(badges, "ci")
-			kind := map[string]string{"failed": "error", "manual": "warn"}[r.CI]
-			c = append(c, badge("ci", kind, "CI "+r.CI))
+		var badges []string
+		for _, b := range reviewBadges(r) {
+			badges, c = append(badges, b.id), append(c, badge(b.id, b.kind, b.text))
 		}
 		c = append(c,
 			map[string]any{"id": "badges", "component": "Row", "children": badges},
