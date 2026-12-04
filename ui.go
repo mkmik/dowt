@@ -336,10 +336,6 @@ func (d *dowt) poll() {
 				if stale {
 					fetchMain(root)
 				}
-				var show *review
-				var showErr error
-				var goodAt time.Time
-				var link string
 				d.update(dir, func(st *status) {
 					st.branch, st.review, st.err, st.at, st.busy = branch, r, err, time.Now(), false
 					if stale {
@@ -350,20 +346,8 @@ func (d *dowt) poll() {
 					} else if st.failing.IsZero() {
 						st.failing = st.at
 					}
-					// A failed lookup is no news: the badge goes on with the
-					// last good one until the failures have lasted unknownAfter.
-					show, goodAt = st.good, st.goodAt
-					if st.good != nil {
-						link = st.good.URL
-					}
-					if !st.failing.IsZero() && time.Since(st.failing) >= unknownAfter {
-						show, showErr = nil, err
-					}
 				})
-				if showErr != nil || !goodAt.IsZero() {
-					dirty := show != nil && show.State == "merged" && gitOut(dir, "status", "--porcelain") != ""
-					d.badge(dir, glyph(show, showErr, dirty), link, branch)
-				}
+				d.rebadge(dir)
 				if stale {
 					d.poll()
 				}
@@ -381,6 +365,34 @@ func (d *dowt) poll() {
 			}()
 		}
 	}
+}
+
+// rebadge puts dir's badge on its Spaces again from what the last lookups
+// found, asking git again only whether the worktree has uncommitted changes.
+// A failed lookup is no news: the badge goes on with the last good one until
+// the failures have lasted unknownAfter. Before any lookup it does nothing.
+func (d *dowt) rebadge(dir string) {
+	d.mu.Lock()
+	st := d.status[dir]
+	if st == nil {
+		d.mu.Unlock()
+		return
+	}
+	show, branch, link := st.good, st.branch, ""
+	var showErr error
+	if show != nil {
+		link = show.URL
+	}
+	if !st.failing.IsZero() && time.Since(st.failing) >= unknownAfter {
+		show, showErr = nil, st.err
+	}
+	known := showErr != nil || !st.goodAt.IsZero()
+	d.mu.Unlock()
+	if !known {
+		return
+	}
+	dirty := show != nil && show.State == "merged" && gitOut(dir, "status", "--porcelain") != ""
+	d.badge(dir, glyph(show, showErr, dirty), link, branch)
 }
 
 // reviewLink is the annotation that links a Space to its worktree's PR or MR.
@@ -530,7 +542,9 @@ func (d *dowt) newWorktree(surface, title string, s start) {
 // refresh is the ↻: it asks again, now, everything known about the panel's
 // directory: its branch, review, badge, uncommitted changes and whether it is
 // safe to remove, after fetching origin's main if it is a worktree. A lookup
-// already running is left to finish, and stands for this one.
+// already running is left to finish, and stands for this one. The badge is
+// put on again first, from git alone, so one for changes since cleaned up
+// goes at once, not after the forge answers; the lookup puts it on again.
 func (d *dowt) refresh(surface string) {
 	d.mu.Lock()
 	dir := d.dirOf(surface)
@@ -538,6 +552,9 @@ func (d *dowt) refresh(surface string) {
 	if dir == "" {
 		return
 	}
+	branch := gitOut(dir, "branch", "--show-current")
+	d.update(dir, func(st *status) { st.branch = branch })
+	d.rebadge(dir)
 	if root, wt := worktreeOf(dir); wt != "" {
 		fetchMain(root)
 	}

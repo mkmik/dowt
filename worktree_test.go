@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // initRepo makes a repo with one commit on main, in a fresh directory that is
@@ -451,5 +453,40 @@ func TestBadgeSetsReviewLink(t *testing.T) {
 	}
 	if !slices.Equal(patches, want) {
 		t.Errorf("patches =\n%s\nwant\n%s", strings.Join(patches, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// rebadge asks git again whether a merged worktree is dirty, without asking
+// the forge, so a cleaned-up worktree's ± turns ✓ at once; before any lookup
+// it writes nothing.
+func TestRebadgeAsksGitAgain(t *testing.T) {
+	repo := initRepo(t)
+	var badges []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			var p struct {
+				Spec struct {
+					Badges []struct{ Text string } `json:"badges"`
+				} `json:"spec"`
+			}
+			json.NewDecoder(r.Body).Decode(&p)
+			badges = append(badges, p.Spec.Badges[0].Text)
+		}
+		fmt.Fprintf(w, `{"metadata":{"resourceVersion":"1"},"spec":{"workingDir":%q}}`, repo)
+	}))
+	t.Cleanup(srv.Close)
+	d := newDowt(&dennet{ns: "default", api: srv.URL + "/", c: srv.Client()}, "")
+	var sp space
+	sp.Spec.WorkingDir = repo
+	d.spaces = map[string]space{"wt": sp}
+
+	d.rebadge(repo) // never looked up
+	d.status[repo] = &status{good: &review{State: "merged"}, goodAt: time.Now()}
+	os.WriteFile(filepath.Join(repo, "x"), nil, 0o644)
+	d.rebadge(repo)
+	os.Remove(filepath.Join(repo, "x"))
+	d.rebadge(repo)
+	if want := []string{"±", "✓"}; !slices.Equal(badges, want) {
+		t.Errorf("badges = %v, want %v", badges, want)
 	}
 }
