@@ -9,7 +9,11 @@ Every Space gets a small panel in the sidebar box named `details`:
 - its PR (GitHub) or MR (GitLab), if there is one: open, draft, merged or
   closed; approved or not; CI running, failed or passed; and its title,
   which opens it in the browser;
-- a toolbar of two buttons, drawn like dense's own (grey symbols):
+- a toolbar of buttons, drawn like dense's own (grey symbols):
+  - **↻** asks again, now, about this Space's directory only: it fetches
+    origin's main (for a worktree), then looks up the branch, the PR/MR, the
+    badge, uncommitted changes and whether **✓** is safe, without waiting
+    for the next round.
   - **+** opens a sheet that asks for a title for the new Space (left
     empty, the worktree's name). **Create** makes a new worktree of the
     Space's repo, with a random name like `dreamy-foraging-hickey`, at

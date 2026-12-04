@@ -185,6 +185,8 @@ func (d *dowt) serve(s *session) {
 		case msg.Action != nil && msg.Action.Name == "newWorktree":
 			c := msg.Action.Context
 			go d.newWorktree(msg.Action.SurfaceID, strings.TrimSpace(c.Title), start{strings.TrimSpace(c.Command), c.Run})
+		case msg.Action != nil && msg.Action.Name == "refresh":
+			go d.refresh(msg.Action.SurfaceID)
 		case msg.Action != nil && msg.Action.Name == "removeWorktree":
 			go d.removeWorktree(msg.Action.SurfaceID, false)
 		case msg.Action != nil && msg.Action.Name == "forceRemoveWorktree":
@@ -525,6 +527,34 @@ func (d *dowt) newWorktree(surface, title string, s start) {
 	d.note(dir, "+ failed: "+err.Error())
 }
 
+// refresh is the ↻: it asks again, now, everything known about the panel's
+// directory: its branch, review, badge, uncommitted changes and whether it is
+// safe to remove, after fetching origin's main if it is a worktree. A lookup
+// already running is left to finish, and stands for this one.
+func (d *dowt) refresh(surface string) {
+	d.mu.Lock()
+	dir := d.dirOf(surface)
+	d.mu.Unlock()
+	if dir == "" {
+		return
+	}
+	if root, wt := worktreeOf(dir); wt != "" {
+		fetchMain(root)
+	}
+	d.update(dir, func(st *status) {
+		// Aged, not zeroed: zero reads as "never looked", and the panel would
+		// say "looking for a review…" over what it already knows.
+		old := time.Now().Add(-time.Hour)
+		if !st.at.IsZero() {
+			st.at = old
+		}
+		if !st.checked.IsZero() {
+			st.checked = old
+		}
+	})
+	d.poll()
+}
+
 // removeWorktree is the ✓: it closes the Spaces on the worktree, with their
 // tabs and terminals, and removes the worktree and its branch. Unless forced
 // (Remove anyway, from the sheet the ✓ opens when it isn't safe), it refuses
@@ -727,7 +757,7 @@ func (d *dowt) view(surface string) []any {
 	newID, newSheet := newSheet(st)
 	buttons := []string{}
 	if dir != "" {
-		buttons = append(buttons, newID)
+		buttons = append(buttons, "refresh", newID)
 	}
 	if _, wt := worktreeOf(dir); wt != "" {
 		buttons = append(buttons, "done")
@@ -738,6 +768,7 @@ func (d *dowt) view(surface string) []any {
 		map[string]any{"id": "buttons", "component": "Row", "align": "center", "children": buttons},
 		text("branch", st.branch),
 	}
+	c = append(c, tool("refresh", "arrow.clockwise", "", "Refresh: ask again for the review, the branch and the worktree's state", "refresh"))
 	c = append(c, newSheet...)
 	c = append(c, d.done(st)...)
 
