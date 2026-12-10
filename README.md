@@ -27,8 +27,9 @@ Every Space gets a small panel in the sidebar box named `details`:
     runs that command in your shell, as if you had typed it, and leaves you
     in the shell when it exits. dowt remembers both, for the next **+**, in
     `~/.local/state/dowt/start.json`.
-  - **✓** ("done, clean it up") is on Spaces whose directory is such a
-    worktree. It is green when removing it is safe: the branch is merged into
+  - **✓** ("done, clean it up") is on Spaces whose directory is in a
+    linked git worktree: one the **+** made, or any other, wherever it is
+    and whatever its branch is called. It is green when removing it is safe: the branch is merged into
     `main` or `origin/main` (also squash-merged), nothing is uncommitted, and
     no Claude Code is working there. A click then removes the worktree, its
     branch and the Spaces on it, with their tabs and terminals, without
