@@ -142,10 +142,10 @@ func TestRemoveUnmerged(t *testing.T) {
 	path, name := mustMake(t, repo)
 	commitWork(t, path, "ahead")
 
-	if err := unsafeToRemove(repo, name, nil); err == nil || !strings.Contains(err.Error(), "not merged") {
+	if err := unsafeToRemove(repo, path, nil); err == nil || !strings.Contains(err.Error(), "not merged") {
 		t.Errorf("unmerged: %v, want not merged", err)
 	}
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Fatal(err)
 	}
 	if exists(path) || branchExists(repo, branchPrefix+name) {
@@ -157,16 +157,16 @@ func TestRemoveUnmerged(t *testing.T) {
 func TestRemoveMerged(t *testing.T) {
 	repo := initRepo(t)
 	path, name := mustMake(t, repo)
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Fatalf("fresh worktree: %v", err)
 	}
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Fatal(err)
 	}
 	if exists(path) || branchExists(repo, branchPrefix+name) {
 		t.Error("removal left the worktree or its branch")
 	}
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Errorf("removing it again: %v", err)
 	}
 }
@@ -174,9 +174,9 @@ func TestRemoveMerged(t *testing.T) {
 // Uncommitted work, untracked files too, is unsafe: the removal is forced.
 func TestRemoveDirty(t *testing.T) {
 	repo := initRepo(t)
-	path, name := mustMake(t, repo)
+	path, _ := mustMake(t, repo)
 	os.WriteFile(filepath.Join(path, "scratch"), nil, 0o600)
-	if err := unsafeToRemove(repo, name, nil); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+	if err := unsafeToRemove(repo, path, nil); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 		t.Errorf("dirty: %v, want uncommitted changes", err)
 	}
 }
@@ -185,11 +185,11 @@ func TestRemoveDirty(t *testing.T) {
 // elsewhere isn't.
 func TestRemoveAgentWorking(t *testing.T) {
 	repo := initRepo(t)
-	path, name := mustMake(t, repo)
-	if err := unsafeToRemove(repo, name, []string{filepath.Join(path, "internal")}); err == nil || !strings.Contains(err.Error(), "agent") {
+	path, _ := mustMake(t, repo)
+	if err := unsafeToRemove(repo, path, []string{filepath.Join(path, "internal")}); err == nil || !strings.Contains(err.Error(), "agent") {
 		t.Errorf("agent working: %v, want refusal", err)
 	}
-	if err := unsafeToRemove(repo, name, []string{repo, path + "-other"}); err != nil {
+	if err := unsafeToRemove(repo, path, []string{repo, path + "-other"}); err != nil {
 		t.Errorf("agents elsewhere: %v", err)
 	}
 }
@@ -202,10 +202,10 @@ func TestRemoveSwitchedBranch(t *testing.T) {
 	commitWork(t, path, "stale")
 	gitT(t, "-C", path, "switch", "-c", "landed", "main")
 
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Fatalf("on a merged branch: %v", err)
 	}
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Fatal(err)
 	}
 	if branchExists(repo, "landed") {
@@ -230,10 +230,10 @@ func TestRemoveSquashMerged(t *testing.T) {
 	gitT(t, "commit", "--allow-empty", "-m", "squashed work (#1)")
 	gitT(t, "-C", path, "reset", "--hard", "main")
 
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Fatal(err)
 	}
 	if exists(path) || branchExists(repo, branch) {
@@ -252,7 +252,7 @@ func TestRemoveSquashMergedNotAncestor(t *testing.T) {
 	commitWork(t, path, "work")
 	gitT(t, "merge", "--squash", branchPrefix+name)
 	gitT(t, "commit", "-m", "squashed work (#1)")
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -266,7 +266,7 @@ func TestRemoveSquashMergedThenEdited(t *testing.T) {
 	gitT(t, "merge", "--squash", branchPrefix+name)
 	gitT(t, "commit", "-m", "squashed work (#1)")
 	commitWork(t, repo, "later work (#2)")
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Error(err)
 	}
 	// And an edited squash isn't one.
@@ -276,7 +276,7 @@ func TestRemoveSquashMergedThenEdited(t *testing.T) {
 	os.WriteFile(filepath.Join(repo, "g"), []byte("extra"), 0o600)
 	gitT(t, "add", "g")
 	gitT(t, "commit", "-m", "squashed and edited (#3)")
-	if !haveTreeMerged() && unsafeToRemove(repo, name, nil) == nil {
+	if !haveTreeMerged() && unsafeToRemove(repo, path, nil) == nil {
 		t.Error("an edited squash read as merged")
 	}
 }
@@ -287,7 +287,7 @@ func TestRemoveMergedUpstream(t *testing.T) {
 	path, name := mustMake(t, repo)
 	gitT(t, "-C", path, "commit", "--allow-empty", "-m", "work")
 	gitT(t, "update-ref", "refs/remotes/origin/main", "refs/heads/"+branchPrefix+name)
-	if err := unsafeToRemove(repo, name, nil); err != nil {
+	if err := unsafeToRemove(repo, path, nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -296,16 +296,16 @@ func TestRemoveMergedUpstream(t *testing.T) {
 // is pruned though locked.
 func TestRemoveLocks(t *testing.T) {
 	repo := initRepo(t)
-	path, name := mustMake(t, repo)
+	path, _ := mustMake(t, repo)
 	gitT(t, "worktree", "unlock", path)
 	gitT(t, "worktree", "lock", "--reason", "mine", path)
-	if err := deleteWorktree(repo, name); err == nil || !exists(path) {
+	if err := deleteWorktree(repo, path); err == nil || !exists(path) {
 		t.Errorf("hand-locked: %v, want refusal and the worktree kept", err)
 	}
 
-	path, name = mustMake(t, repo)
+	path, _ = mustMake(t, repo)
 	os.RemoveAll(path)
-	if err := deleteWorktree(repo, name); err != nil {
+	if err := deleteWorktree(repo, path); err != nil {
 		t.Fatal(err)
 	}
 	wts, _ := listWorktrees(repo)
@@ -412,6 +412,9 @@ func TestRoots(t *testing.T) {
 		var sp space
 		sp.Spec.WorkingDir, sp.Spec.Archived = dir, archived
 		d.spaces[name] = sp
+		if root, _, ok := strings.Cut(dir, "/.claude/"); ok { // not there to ask git about
+			worktrees.Store(dir, [2]string{root, dir})
+		}
 	}
 	add("a", "/r/.claude/worktrees/a", false)
 	add("b", "/r/.claude/worktrees/b", false)
@@ -488,5 +491,22 @@ func TestRebadgeAsksGitAgain(t *testing.T) {
 	d.rebadge(repo)
 	if want := []string{"±", "✓"}; !slices.Equal(badges, want) {
 		t.Errorf("badges = %v, want %v", badges, want)
+	}
+}
+
+// A worktree made by hand beside the repo, on a branch of any name, is
+// judged and removed like one of ours.
+func TestRemoveBeside(t *testing.T) {
+	repo := initRepo(t)
+	path := repo + ".mine"
+	gitT(t, "worktree", "add", "-b", "me/feature", path)
+	if err := unsafeToRemove(repo, path, nil); err != nil {
+		t.Fatalf("merged: %v", err)
+	}
+	if err := deleteWorktree(repo, path); err != nil {
+		t.Fatal(err)
+	}
+	if exists(path) || branchExists(repo, "me/feature") {
+		t.Error("removal left the worktree or its branch")
 	}
 }

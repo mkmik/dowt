@@ -47,6 +47,9 @@ func TestPanels(t *testing.T) {
 		sp.Spec.WorkingDir = p.dir
 		d.spaces[p.name] = sp
 		d.status[p.dir] = p.st
+		if strings.Contains(p.dir, "/worktrees/") { // not there to ask git about
+			worktrees.Store(p.dir, [2]string{"/r", p.dir})
+		}
 		b, err := json.Marshal(d.create(prefix + p.name))
 		if err != nil {
 			t.Fatal(err)

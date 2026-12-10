@@ -126,16 +126,16 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, b, fi.Mode().Perm())
 }
 
-// unsafeToRemove says why removing the worktree name of the repo at root
+// unsafeToRemove says why removing the worktree at path of the repo at root
 // would lose something, or nil when it wouldn't: its branch isn't merged, it
 // has uncommitted changes, or an agent is at work in it, busy being where
 // agents are at work. Asked of git every time, never of a cache: it gates a
 // deletion.
-func unsafeToRemove(root, name string, busy []string) error {
-	root = realpath(root)
-	path := filepath.Join(root, ".claude", "worktrees", name)
+func unsafeToRemove(root, path string, busy []string) error {
+	root, path = realpath(root), realpath(path)
+	name := filepath.Base(path)
 	// A branch that isn't there (made by hand, deleted) has nothing to lose.
-	if branch := worktreeBranch(root, name); branchExists(root, branch) && !merged(root, branch) {
+	if branch := worktreeBranch(root, path); branchExists(root, branch) && !merged(root, branch) {
 		return fmt.Errorf("%s is not merged", branch)
 	}
 	// The removal is forced, so uncommitted work would be gone for good.
@@ -152,14 +152,13 @@ func unsafeToRemove(root, name string, busy []string) error {
 	return nil
 }
 
-// deleteWorktree removes the worktree name of the repo at root and its branch,
+// deleteWorktree removes the worktree at path of the repo at root and its branch,
 // whatever is in them: the safety check is the caller's. What is gone
 // already is fine, so a removal that stopped halfway can be done again. A
 // worktree locked by hand, with a reason not ours, is refused by git.
-func deleteWorktree(root, name string) error {
-	root = realpath(root)
-	path := filepath.Join(root, ".claude", "worktrees", name)
-	branch := worktreeBranch(root, name) // while there is a worktree to read it off
+func deleteWorktree(root, path string) error {
+	root, path = realpath(root), realpath(path)
+	branch := worktreeBranch(root, path) // while there is a worktree to read it off
 	wts, _ := listWorktrees(root)
 	for _, wt := range wts {
 		// Ours, so prune can reclaim it, or the one going (whose remove would refuse).
@@ -231,19 +230,18 @@ func listWorktrees(dir string) ([]worktree, error) {
 	return wts, nil
 }
 
-// worktreeBranch is the branch the worktree name has checked out, or, with
+// worktreeBranch is the branch the worktree at path has checked out, or, with
 // none to read (detached, gone), the one it was made on. Not that one alone:
 // a worktree switched to another branch, merged under that name, would be
 // judged by the stale one it started on.
-func worktreeBranch(root, name string) string {
-	path := filepath.Join(root, ".claude", "worktrees", name)
+func worktreeBranch(root, path string) string {
 	wts, _ := listWorktrees(root)
 	for _, wt := range wts {
 		if wt.path == path && wt.branch != "" {
 			return wt.branch
 		}
 	}
-	return branchPrefix + name
+	return branchPrefix + filepath.Base(path)
 }
 
 func branchExists(dir, branch string) bool {

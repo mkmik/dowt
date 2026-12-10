@@ -102,15 +102,22 @@ func TestGLabReview(t *testing.T) {
 	}
 }
 
+// A linked worktree is one wherever it is, from its top or below; the main
+// checkout and what isn't git aren't.
 func TestWorktreeOf(t *testing.T) {
+	repo := initRepo(t)
+	beside := repo + ".x"
+	gitT(t, "worktree", "add", "-b", "x", beside)
+	os.Mkdir(filepath.Join(beside, "sub"), 0o755)
 	for in, want := range map[string][2]string{
-		"/r/.claude/worktrees/foo": {"/r", "foo"},
-		"/r":                       {"", ""},
-		"/r/worktrees/foo":         {"", ""},
-		"":                         {"", ""},
+		beside:                       {repo, beside},
+		filepath.Join(beside, "sub"): {repo, beside},
+		repo:                         {"", ""},
+		filepath.Join(repo, "nope"):  {"", ""},
+		"":                           {"", ""},
 	} {
-		if root, name := worktreeOf(in); root != want[0] || name != want[1] {
-			t.Errorf("worktreeOf(%q) = %q, %q; want %q", in, root, name, want)
+		if root, path := worktreeOf(in); root != want[0] || path != want[1] {
+			t.Errorf("worktreeOf(%q) = %q, %q; want %q", in, root, path, want)
 		}
 	}
 }

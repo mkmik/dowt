@@ -590,21 +590,22 @@ func (d *dowt) removeWorktree(surface string, force bool) {
 	d.mu.Lock()
 	dir := d.dirOf(surface)
 	d.mu.Unlock()
-	root, name := worktreeOf(dir)
-	if name == "" {
+	root, path := worktreeOf(dir)
+	if path == "" {
 		return
 	}
+	name := filepath.Base(path)
 	d.note(dir, "removing "+name+"…")
 	var err error
 	if !force {
-		err = d.unsafe(root, name)
+		err = d.unsafe(root, path)
 	}
 	if err == nil {
 		// Before the directory they're in goes away.
-		err = d.dn.closeSpaces(dir, filepath.Join(realpath(root), ".claude", "worktrees", name))
+		err = d.dn.closeSpaces(dir, path)
 	}
 	if err == nil {
-		err = deleteWorktree(root, name)
+		err = deleteWorktree(root, path)
 	}
 	d.update(dir, func(st *status) {
 		switch {
@@ -618,14 +619,14 @@ func (d *dowt) removeWorktree(surface string, force bool) {
 	})
 }
 
-// unsafe is why removing the worktree name of the repo at root would lose
+// unsafe is why removing the worktree at path of the repo at root would lose
 // something, nil when it wouldn't.
-func (d *dowt) unsafe(root, name string) error {
+func (d *dowt) unsafe(root, path string) error {
 	busy, err := d.dn.busyCwds()
 	if err != nil {
 		return err
 	}
-	return unsafeToRemove(root, name, busy)
+	return unsafeToRemove(root, path, busy)
 }
 
 // tool is a button of the panel's toolbar, drawn as dense draws its own: an
@@ -695,15 +696,36 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// worktreeOf is the repo and the name of the worktree at dir,
-// <root>/.claude/worktrees/<name>, or "" for any other directory.
-func worktreeOf(dir string) (root, name string) {
-	parent := filepath.Dir(dir)
-	if dir == "" || filepath.Base(parent) != "worktrees" || filepath.Base(filepath.Dir(parent)) != ".claude" {
+// worktreeOf is the repo (its main checkout) and the top of the linked
+// worktree dir is in, as git says, wherever it is; "" for a main checkout,
+// or what isn't git. Remembered per dir once git answers: it's asked on
+// every redraw and poll, and a directory doesn't stop being a worktree
+// short of being removed, which closes its Spaces.
+func worktreeOf(dir string) (root, path string) {
+	if dir == "" {
 		return "", ""
 	}
-	return filepath.Dir(filepath.Dir(parent)), filepath.Base(dir)
+	if wt, ok := worktrees.Load(dir); ok {
+		return wt.([2]string)[0], wt.([2]string)[1]
+	}
+	out, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel")
+	f := strings.Fields(out)
+	if err != nil || len(f) != 3 {
+		return "", ""
+	}
+	var wt [2]string
+	if common, gitDir, top := f[0], f[1], f[2]; common != gitDir { // a linked worktree's git dir is common/worktrees/<id>
+		wt = [2]string{common, top}
+		if filepath.Base(common) == ".git" {
+			wt[0] = filepath.Dir(common)
+		}
+	}
+	worktrees.Store(dir, wt)
+	return wt[0], wt[1]
 }
+
+// worktrees is what worktreeOf learned: dir to {root, path}.
+var worktrees sync.Map
 
 func (d *dowt) note(dir, text string) {
 	d.update(dir, func(st *status) { st.note = text })
