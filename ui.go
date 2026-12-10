@@ -135,6 +135,14 @@ func (s *session) send(msg any) {
 	s.conn.Write(append(b, '\n'))
 }
 
+// actions are the panel's buttons dense offers in its command palette and
+// lets a key be bound to (keybind = KEY=extension:dowt:EVENT): each sends its
+// event on the panel of the Space shown, as a click on the button does.
+var actions = map[string]any{"dense": map[string]any{"actions": []any{
+	map[string]any{"event": "removeWorktree", "title": "Done", "description": "Remove this worktree, its branch and its Space, if that loses nothing"},
+	map[string]any{"event": "refresh", "title": "Refresh", "description": "Ask again for the review, the branch and the worktree's state"},
+}}}
+
 // serve is one frontend's session. dennet connects too, to see that we're
 // alive; it never says hello, so it gets nothing.
 func (d *dowt) serve(s *session) {
@@ -173,6 +181,7 @@ func (d *dowt) serve(s *session) {
 		}
 		switch {
 		case msg.Dense != nil && msg.Dense.Hello != nil:
+			s.send(actions)
 			for _, name := range msg.Dense.Hello.Surfaces {
 				d.subscribe(s, name)
 			}

@@ -36,6 +36,17 @@ Every Space gets a small panel in the sidebar box named `details`:
     saying why, with **Remove anyway**. Safety is checked again every 30
     seconds, and once more by the removal itself.
 
+**Done** (✓) and **Refresh** are also in dense's command palette (⌘⇧P), under
+dowt, for the Space shown. A key can be bound to them in dense's config:
+
+```ini
+keybind = cmd+shift+d=extension:dowt:removeWorktree
+keybind = cmd+shift+r=extension:dowt:refresh
+```
+
+From a key or the palette, an unsafe ✓ refuses, and turns grey, rather than
+opening the sheet.
+
 dowt keeps every live Space's review and safety fresh, not only the ones on
 screen: a review is asked for again every 2 minutes while its panel is shown
 and every 5 minutes otherwise (safety: 30 seconds and 2 minutes). So the
