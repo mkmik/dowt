@@ -46,8 +46,9 @@ keybind = cmd+shift+r=extension:dowt:refresh
 keybind = cmd+shift+n=extension:dowt:newWorktreeNow
 ```
 
-From a key or the palette, + opens no sheet: it makes the worktree at once,
-its Space titled with the worktree's name, and runs what the sheet last ran.
+From a key or the palette, + opens its sheet, as a click on it does. (A dense
+too old for that makes the worktree at once instead, its Space titled with the
+worktree's name, and runs what the sheet last ran.)
 
 From a key or the palette, an unsafe ✓ refuses, and turns grey, rather than
 opening the sheet.
