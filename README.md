@@ -37,13 +37,17 @@ Every Space gets a small panel in the sidebar box named `details`:
     saying why, with **Remove anyway**. Safety is checked again every 30
     seconds, and once more by the removal itself.
 
-**Done** (✓) and **Refresh** are also in dense's command palette (⌘⇧P), under
+**Done** (✓), **New worktree** (+) and **Refresh** are also in dense's command palette (⌘⇧P), under
 dowt, for the Space shown. A key can be bound to them in dense's config:
 
 ```ini
 keybind = cmd+shift+d=extension:dowt:removeWorktree
 keybind = cmd+shift+r=extension:dowt:refresh
+keybind = cmd+shift+n=extension:dowt:newWorktreeNow
 ```
+
+From a key or the palette, + opens no sheet: it makes the worktree at once,
+its Space titled with the worktree's name, and runs what the sheet last ran.
 
 From a key or the palette, an unsafe ✓ refuses, and turns grey, rather than
 opening the sheet.

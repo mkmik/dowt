@@ -140,6 +140,7 @@ func (s *session) send(msg any) {
 // event on the panel of the Space shown, as a click on the button does.
 var actions = map[string]any{"dense": map[string]any{"actions": []any{
 	map[string]any{"event": "removeWorktree", "title": "Done", "description": "Remove this worktree, its branch and its Space, if that loses nothing"},
+	map[string]any{"event": "newWorktreeNow", "title": "New worktree", "description": "A new worktree beside this one, at once, run as the +'s sheet last said"},
 	map[string]any{"event": "refresh", "title": "Refresh", "description": "Ask again for the review, the branch and the worktree's state"},
 }}}
 
@@ -194,6 +195,11 @@ func (d *dowt) serve(s *session) {
 		case msg.Action != nil && msg.Action.Name == "newWorktree":
 			c := msg.Action.Context
 			go d.newWorktree(msg.Action.SurfaceID, strings.TrimSpace(c.Title), start{strings.TrimSpace(c.Command), c.Run})
+		case msg.Action != nil && msg.Action.Name == "newWorktreeNow": // the palette's +: no sheet, so the last start
+			d.mu.Lock()
+			st := d.start
+			d.mu.Unlock()
+			go d.newWorktree(msg.Action.SurfaceID, "", st)
 		case msg.Action != nil && msg.Action.Name == "refresh":
 			go d.refresh(msg.Action.SurfaceID)
 		case msg.Action != nil && msg.Action.Name == "removeWorktree":
