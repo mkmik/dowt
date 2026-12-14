@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -54,7 +55,8 @@ type dowt struct {
 	start     start
 	startFile string
 
-	cfg config
+	cfg     config
+	cfgFile string // re-read every poll, so an edit takes without a restart; "" for none
 }
 
 // start is the +'s command, and whether to run it in the new worktree's terminal.
@@ -277,7 +279,28 @@ func (d *dowt) redraw(dir string) {
 
 func (d *dowt) pollLoop() {
 	for range time.Tick(10 * time.Second) {
+		d.reloadConfig()
 		d.poll()
+	}
+}
+
+// reloadConfig reads cfgFile again and redraws every panel if it changed.
+// A broken file is logged and the config in use kept.
+func (d *dowt) reloadConfig() {
+	if d.cfgFile == "" {
+		return
+	}
+	c, err := loadConfig(d.cfgFile)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	d.mu.Lock()
+	same := reflect.DeepEqual(c, d.cfg)
+	d.cfg = c
+	d.mu.Unlock()
+	if !same {
+		d.redraw("")
 	}
 }
 

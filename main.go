@@ -76,7 +76,7 @@ func main() {
 			return (&net.Dialer{}).DialContext(ctx, "unix", *sock)
 		}}},
 	}, *endpoint)
-	d.cfg = cfg
+	d.cfg, d.cfgFile = cfg, *cfgFile
 	d.startFile = filepath.Join(state, "dowt", "start.json")
 	d.start = loadStart(d.startFile)
 
