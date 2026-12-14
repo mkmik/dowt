@@ -141,8 +141,16 @@ web_url = "http://review/sub/"
 			t.Errorf("open(%s) = %s, want %s", u, got, want)
 		}
 	}
+	d := &dowt{cfg: c, cfgFile: file}
 	os.WriteFile(file, []byte("[forge.\"g\"]\nweb_url = \"127.0.0.1:7777\"\n"), 0o644)
 	if _, err := loadConfig(file); err == nil {
 		t.Error("a web_url with no scheme is taken")
+	}
+	if d.reloadConfig(); d.cfg.open("https://g/a") != "https://g/a" {
+		t.Error("a broken config replaced the one in use")
+	}
+	os.WriteFile(file, []byte("[forge.\"g\"]\nweb_url = \"http://r\"\n"), 0o644)
+	if d.reloadConfig(); d.cfg.open("https://g/a") != "http://r/a" {
+		t.Error("an edited config isn't reloaded")
 	}
 }

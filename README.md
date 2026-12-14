@@ -90,7 +90,8 @@ work on each other's worktrees.
 
 dowt reads `~/.config/dowt/config.toml` (`$XDG_CONFIG_HOME/dowt`, or
 `-config`), if there is one. Settings are per forge, under the forge's host,
-as `origin` points at it.
+as `origin` points at it. dowt reads it again every 10 seconds, so an edit
+takes without a restart; one that doesn't parse is logged and ignored.
 
 **`web_url`** is where the panel opens that forge's reviews, instead of on
 the forge, such as a local code review tool. The review's link keeps its
