@@ -585,6 +585,7 @@ func (d *dowt) newWorktree(surface, title string, s start) {
 // already running is left to finish, and stands for this one. The badge is
 // put on again first, from git alone, so one for changes since cleaned up
 // goes at once, not after the forge answers; the lookup puts it on again.
+// Then it asks again for every other Space's review too, behind this one.
 func (d *dowt) refresh(surface string) {
 	d.mu.Lock()
 	dir := d.dirOf(surface)
@@ -598,10 +599,10 @@ func (d *dowt) refresh(surface string) {
 	if root, wt := worktreeOf(dir); wt != "" {
 		fetchMain(root)
 	}
+	// Aged, not zeroed: zero reads as "never looked", and the panel would
+	// say "looking for a review…" over what it already knows.
+	old := time.Now().Add(-time.Hour)
 	d.update(dir, func(st *status) {
-		// Aged, not zeroed: zero reads as "never looked", and the panel would
-		// say "looking for a review…" over what it already knows.
-		old := time.Now().Add(-time.Hour)
 		if !st.at.IsZero() {
 			st.at = old
 		}
@@ -609,6 +610,17 @@ func (d *dowt) refresh(surface string) {
 			st.checked = old
 		}
 	})
+	d.poll()
+	// Then every other Space's review: when the VPN drops, all their badges
+	// go unknown together. Only once the panel's own lookup has been started,
+	// so it is first in line for d.sem.
+	d.mu.Lock()
+	for other, st := range d.status {
+		if other != dir && !st.at.IsZero() {
+			st.at = old
+		}
+	}
+	d.mu.Unlock()
 	d.poll()
 }
 
