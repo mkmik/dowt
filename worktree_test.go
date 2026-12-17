@@ -510,3 +510,19 @@ func TestRemoveBeside(t *testing.T) {
 		t.Error("removal left the worktree or its branch")
 	}
 }
+
+// changes counts lines added and deleted, staged or not, and untracked files.
+func TestChanges(t *testing.T) {
+	repo := initRepo(t)
+	if got := changes(repo); got != "" {
+		t.Errorf("clean: %q", got)
+	}
+	commitWork(t, repo, "a\nb\nc\n")
+	os.WriteFile(filepath.Join(repo, "f"), []byte("a\nB\nc\nd\n"), 0o600)
+	os.WriteFile(filepath.Join(repo, "g"), []byte("x\n"), 0o600)
+	gitT(t, "add", "g")
+	os.WriteFile(filepath.Join(repo, "new"), nil, 0o600)
+	if got, want := changes(repo), "+3 −1 ?1"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
