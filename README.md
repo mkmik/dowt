@@ -6,9 +6,11 @@ Space, where its worktree's review stands, and makes new worktrees.
 Every Space gets a small panel in the sidebar box named `details`:
 
 - the branch checked out in the Space's working directory;
-- in the bottom right, in grey, what isn't committed there: lines added and
-  deleted (`+12 −3`), and files git doesn't track yet (`?2`); nothing when
-  it's clean. Asked again every 30 seconds, as the ✓'s safety is;
+- in the bottom right, in grey, what the branch changes since it left main
+  (origin's, when there is one), commits and uncommitted work together: lines
+  added and deleted (`+12 −3`), files git doesn't track yet (`?2`), and `*`
+  when anything isn't committed; nothing when there's none. Asked again
+  every 30 seconds, as the ✓'s safety is;
 - its PR (GitHub) or MR (GitLab), if there is one: open, draft, merged or
   closed; approved or not; CI running, failed or passed; and its title,
   which opens it in the browser;

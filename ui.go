@@ -113,7 +113,7 @@ type status struct {
 	made   int    // worktrees the + made here: a new one closes its sheet and empties its field
 
 	// unsafe is why removing the worktree would lose something, "" when it
-	// wouldn't; changes is what isn't committed, as changes says it; checked
+	// wouldn't; changes is what the branch changes, as changes says it; checked
 	// is when both were last asked, zero for never.
 	unsafe   string
 	changes  string
