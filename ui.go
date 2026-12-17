@@ -113,8 +113,10 @@ type status struct {
 	made   int    // worktrees the + made here: a new one closes its sheet and empties its field
 
 	// unsafe is why removing the worktree would lose something, "" when it
-	// wouldn't; checked is when that was last asked, zero for never.
+	// wouldn't; changes is what isn't committed, as changes says it; checked
+	// is when both were last asked, zero for never.
 	unsafe   string
+	changes  string
 	checked  time.Time
 	checking bool
 }
@@ -393,14 +395,20 @@ func (d *dowt) poll() {
 				}
 			}()
 		}
-		if root, wt := worktreeOf(dir); wt != "" && !st.checking && time.Since(st.checked) >= recheck {
+		// Every directory's changes, a worktree's or not; only a worktree
+		// can be removed, so only its safety is asked.
+		if !st.checking && time.Since(st.checked) >= recheck {
 			st.checking = true
 			go func() {
-				d.sem <- struct{}{}
-				err := d.unsafe(root, wt)
-				<-d.sem
+				ch := changes(dir)
+				var err error
+				if root, wt := worktreeOf(dir); wt != "" {
+					d.sem <- struct{}{}
+					err = d.unsafe(root, wt)
+					<-d.sem
+				}
 				d.update(dir, func(st *status) {
-					st.unsafe, st.checked, st.checking = errText(err), time.Now(), false
+					st.changes, st.unsafe, st.checked, st.checking = ch, errText(err), time.Now(), false
 				})
 			}()
 		}
@@ -891,6 +899,12 @@ func (d *dowt) view(surface string) []any {
 	}
 	if st.note != "" {
 		c, children = append(c, text("note", st.note)), append(children, "note")
+	}
+	// What isn't committed, small and grey in the bottom right: it only informs.
+	if st.changes != "" {
+		c = append(c, text("changes", st.changes),
+			map[string]any{"id": "foot", "component": "Row", "justify": "end", "children": []string{"changes"}})
+		children = append(children, "foot")
 	}
 	return append(c, map[string]any{"id": "root", "component": "Column", "children": children})
 }

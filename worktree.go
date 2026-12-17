@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -421,4 +422,40 @@ func (dn *dennet) closeSpaces(dirs ...string) error {
 		}
 	}
 	return nil
+}
+
+// changes is what dir has that HEAD doesn't, as the panel shows it: lines
+// added and deleted in tracked files ("+12 −3"), then files git doesn't track
+// yet ("?2", as git status marks them ??); "" when the worktree is clean, or
+// isn't git.
+func changes(dir string) string {
+	status := gitOut(dir, "status", "--porcelain")
+	if status == "" {
+		return ""
+	}
+	var add, del, untracked int
+	for l := range strings.Lines(gitOut(dir, "diff", "HEAD", "--numstat")) {
+		f := strings.Fields(l) // "-" for a binary file: Atoi gives 0
+		if len(f) >= 2 {
+			a, _ := strconv.Atoi(f[0])
+			d, _ := strconv.Atoi(f[1])
+			add, del = add+a, del+d
+		}
+	}
+	for l := range strings.Lines(status) {
+		if strings.HasPrefix(l, "??") {
+			untracked++
+		}
+	}
+	var s []string
+	if add+del > 0 {
+		s = append(s, fmt.Sprintf("+%d −%d", add, del))
+	}
+	if untracked > 0 {
+		s = append(s, fmt.Sprintf("?%d", untracked))
+	}
+	if s == nil { // only modes, or binaries
+		return "±"
+	}
+	return strings.Join(s, " ")
 }
