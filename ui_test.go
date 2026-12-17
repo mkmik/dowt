@@ -36,7 +36,7 @@ func TestPanels(t *testing.T) {
 			review: &review{Ref: "!2", URL: "https://x/2", Title: "t", State: "merged", Approvers: "bob"}}},
 		{"train", "/r/.claude/worktrees/train", &status{branch: "b", at: now,
 			review: &review{Ref: "!3", URL: "https://x/3", Title: "t", State: "open", Approval: "approved", CI: "running", Queued: true}}},
-		{"draft", "/r/.claude/worktrees/draft", &status{branch: "b", at: now, checked: now, unsafe: "uncommitted changes", changes: "+12 −3 ?2", note: "removing failed",
+		{"draft", "/r/.claude/worktrees/draft", &status{branch: "b", at: now, checked: now, unsafe: "uncommitted changes", changes: "+12 −3 ?2 *", note: "removing failed",
 			review: &review{State: "draft", Approval: "changes", CI: "manual"}}},
 	}
 	d := newDowt(nil, "")

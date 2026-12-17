@@ -424,17 +424,22 @@ func (dn *dennet) closeSpaces(dirs ...string) error {
 	return nil
 }
 
-// changes is what dir has that HEAD doesn't, as the panel shows it: lines
-// added and deleted in tracked files ("+12 −3"), then files git doesn't track
-// yet ("?2", as git status marks them ??); "" when the worktree is clean, or
-// isn't git.
+// changes is what dir's branch has that main doesn't, as the panel shows it:
+// lines added and deleted since the branch left main, commits and uncommitted
+// work together ("+12 −3"), then files git doesn't track yet ("?2", as git
+// status marks them ??), then "*" when anything isn't committed; "" when
+// there's nothing, or dir isn't git. Main is origin's when there is one, as
+// new worktrees start from it; none: HEAD, so only what isn't committed.
 func changes(dir string) string {
 	status := gitOut(dir, "status", "--porcelain")
-	if status == "" {
-		return ""
+	base := "HEAD"
+	if refs := mainRefs(dir); len(refs) > 0 {
+		if b := gitOut(dir, "merge-base", "HEAD", refs[len(refs)-1]); b != "" {
+			base = b
+		}
 	}
 	var add, del, untracked int
-	for l := range strings.Lines(gitOut(dir, "diff", "HEAD", "--numstat")) {
+	for l := range strings.Lines(gitOut(dir, "diff", base, "--numstat")) {
 		f := strings.Fields(l) // "-" for a binary file: Atoi gives 0
 		if len(f) >= 2 {
 			a, _ := strconv.Atoi(f[0])
@@ -454,8 +459,8 @@ func changes(dir string) string {
 	if untracked > 0 {
 		s = append(s, fmt.Sprintf("?%d", untracked))
 	}
-	if s == nil { // only modes, or binaries
-		return "±"
+	if status != "" {
+		s = append(s, "*")
 	}
 	return strings.Join(s, " ")
 }

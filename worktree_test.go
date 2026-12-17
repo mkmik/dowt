@@ -511,18 +511,27 @@ func TestRemoveBeside(t *testing.T) {
 	}
 }
 
-// changes counts lines added and deleted, staged or not, and untracked files.
+// changes counts lines added and deleted since the branch left main,
+// committed, staged or not, and untracked files; "*" marks uncommitted work.
 func TestChanges(t *testing.T) {
 	repo := initRepo(t)
 	if got := changes(repo); got != "" {
 		t.Errorf("clean: %q", got)
 	}
 	commitWork(t, repo, "a\nb\nc\n")
+	if got := changes(repo); got != "" {
+		t.Errorf("main, clean: %q", got)
+	}
+	gitT(t, "checkout", "-q", "-b", "feat")
+	commitWork(t, repo, "a\nB\nc\n")
+	if got, want := changes(repo), "+1 −1"; got != want {
+		t.Errorf("committed: got %q, want %q", got, want)
+	}
 	os.WriteFile(filepath.Join(repo, "f"), []byte("a\nB\nc\nd\n"), 0o600)
 	os.WriteFile(filepath.Join(repo, "g"), []byte("x\n"), 0o600)
 	gitT(t, "add", "g")
 	os.WriteFile(filepath.Join(repo, "new"), nil, 0o600)
-	if got, want := changes(repo), "+3 −1 ?1"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got, want := changes(repo), "+3 −1 ?1 *"; got != want {
+		t.Errorf("dirty: got %q, want %q", got, want)
 	}
 }
