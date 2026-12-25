@@ -41,6 +41,7 @@ func TestPanels(t *testing.T) {
 	}
 	d := newDowt(nil, "")
 	d.start = start{Command: "claude", Run: true}
+	d.load = loadModel{Head: "CPU: 72% of the machine in use", Rows: []loadRow{{"42%  A · make", "a-1"}, {"20%  B", "b-1"}}, Rest: "10%  everything else"}
 	var got bytes.Buffer
 	for _, p := range panels {
 		sp := space{}

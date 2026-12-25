@@ -359,7 +359,9 @@ func fetchMain(root string) {
 
 // den is the part of a Den dowt reads.
 type den struct {
-	Status struct {
+	Metadata objectMeta `json:"metadata"`
+	Status   struct {
+		PID   int    `json:"pid"`
 		Phase string `json:"phase"`
 		Title string `json:"title"`
 		CWD   string `json:"cwd"`
