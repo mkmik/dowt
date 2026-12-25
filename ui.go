@@ -868,15 +868,14 @@ func (d *dowt) view(surface string) []any {
 	}
 
 	newID, newSheet := newSheet(st)
-	buttons := []string{}
+	loadID, loadSheet := d.loadSheet()
+	buttons := []string{loadID}
 	if dir != "" {
 		buttons = append(buttons, "refresh", newID)
 	}
 	if _, wt := worktreeOf(dir); wt != "" {
 		buttons = append(buttons, "done")
 	}
-	loadID, loadSheet := d.loadSheet()
-	buttons = append(buttons, loadID)
 	children := []string{"head"}
 	c := []any{
 		map[string]any{"id": "head", "component": "Row", "justify": "spaceBetween", "align": "center", "children": []string{"branch", "buttons"}},

@@ -15,6 +15,9 @@ Every Space gets a small panel in the sidebar box named `details`:
   closed; approved or not; CI running, failed or passed; and its title,
   which opens it in the browser;
 - a toolbar of buttons, drawn like dense's own (grey symbols):
+  - **flame** opens a sheet of the tabs using the most CPU, top first, in %
+    of all the machine's cores. A click on one shows that tab and closes the
+    sheet.
   - **↻** asks again, now, about this Space's directory only: it fetches
     origin's main (for a worktree), then looks up the branch, the PR/MR, the
     badge, uncommitted changes and whether **✓** is safe, without waiting
@@ -41,10 +44,6 @@ Every Space gets a small panel in the sidebar box named `details`:
     asking. It stays grey when it isn't safe; a click then opens a sheet
     saying why, with **Remove anyway**. Safety is checked again every 30
     seconds, and once more by the removal itself.
-
-  - **flame** opens a sheet of the tabs using the most CPU, top first, in %
-    of all the machine's cores. A click on one shows that tab and closes the
-    sheet.
 
 **Done** (✓), **New worktree** (+), **Refresh** and **CPU by tab** (the flame) are also in dense's command palette (⌘⇧P), under
 dowt, for the Space shown. A key can be bound to them in dense's config:
