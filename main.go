@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -87,6 +88,9 @@ func main() {
 	go d.reconcileLoop(kick)
 	go d.pollLoop()
 	go d.fetchLoop()
+	if runtime.GOOS == "darwin" { // cpuTicks and iostat's columns are macOS's
+		go d.loadLoop()
+	}
 	log.Printf("listening on %s", *endpoint)
 	for {
 		conn, err := ln.Accept()
@@ -351,11 +355,12 @@ func (d *dowt) newSpace(from space, path, title, cmd string) (string, error) {
 	return made.Metadata.Name, d.newTerminal(made.Metadata.Name, path, cmd)
 }
 
-// show asks dense to show space in the window whose click on our Surface
-// named surface asked for it: the dense.mkm.pub/show annotation, with the time
+// show asks dense to show what, a "space" or a "surface" (a tab) by name, in
+// the window whose click on our Surface named surface asked for it: the dense.mkm.pub/show annotation, with the time
 // so that every ask is a change.
-func (d *dowt) show(surface, space string) {
-	ask, _ := json.Marshal(map[string]string{"space": space, "at": time.Now().UTC().Format(time.RFC3339Nano)})
+func (d *dowt) show(surface string, what map[string]string) {
+	what["at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	ask, _ := json.Marshal(what)
 	meta := map[string]any{"annotations": map[string]any{"dense.mkm.pub/show": string(ask)}}
 	if err := d.dn.do(http.MethodPatch, "surfaces/"+surface, map[string]any{"metadata": meta}, nil); err != nil {
 		log.Print(err)
@@ -415,6 +420,9 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 type config struct {
 	// Forge is per forge, by its host, as origin points at it.
 	Forge map[string]forge `toml:"forge"`
+	// BusyPercent is how much of all the cores has to be in use for the
+	// Spaces using most of it to get a 🔥; 0 is busyPercent.
+	BusyPercent float64 `toml:"busy_percent"`
 }
 
 type forge struct {
@@ -430,6 +438,9 @@ func loadConfig(file string) (config, error) {
 	var c config
 	if _, err := toml.DecodeFile(file, &c); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return c, err
+	}
+	if c.BusyPercent < 0 || c.BusyPercent > 100 {
+		return c, fmt.Errorf("%s: busy_percent %v is not a percentage", file, c.BusyPercent)
 	}
 	for host, f := range c.Forge {
 		if u, err := url.Parse(f.WebURL); f.WebURL != "" && (err != nil || u.Scheme == "" || u.Host == "") {

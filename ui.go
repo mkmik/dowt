@@ -55,6 +55,9 @@ type dowt struct {
 	start     start
 	startFile string
 
+	load  loadModel // what the CPU sheet shows
+	jumps int       // clicks in it: each closes it
+
 	cfg     config
 	cfgFile string // re-read every poll, so an edit takes without a restart; "" for none
 }
@@ -123,6 +126,7 @@ type status struct {
 
 func newDowt(dn *dennet, endpoint string) *dowt {
 	return &dowt{dn: dn, endpoint: endpoint, sem: make(chan struct{}, lookups),
+		load:   loadModel{Head: "CPU: measuring…", Rows: []loadRow{}},
 		spaces: map[string]space{}, status: map[string]*status{}, subs: map[*session]map[string]string{}}
 }
 
@@ -148,6 +152,7 @@ var actions = map[string]any{"dense": map[string]any{"actions": []any{
 	map[string]any{"event": "removeWorktree", "title": "Done", "description": "Remove this worktree, its branch and its Space, if that loses nothing"},
 	map[string]any{"event": "newWorktreeNow", "opens": "new_mark", "title": "New worktree", "description": "A new worktree beside this one, asking its title and what to run"},
 	map[string]any{"event": "refresh", "title": "Refresh", "description": "Ask again for the review, the branch and the worktree's state"},
+	map[string]any{"event": "showLoad", "opens": "load_mark", "title": "CPU by tab", "description": "Which tabs use the most CPU, and go to one"},
 }}}
 
 // serve is one frontend's session. dennet connects too, to see that we're
@@ -178,6 +183,7 @@ func (d *dowt) serve(s *session) {
 					Title   string `json:"title"`
 					Command string `json:"command"`
 					Run     bool   `json:"run"`
+					Surface string `json:"surface"`
 				} `json:"context"`
 			} `json:"action"`
 			Error map[string]any `json:"error"`
@@ -206,6 +212,8 @@ func (d *dowt) serve(s *session) {
 			st := d.start
 			d.mu.Unlock()
 			go d.newWorktree(msg.Action.SurfaceID, "", st)
+		case msg.Action != nil && msg.Action.Name == "showTab":
+			go d.showTab(msg.Action.SurfaceID, msg.Action.Context.Surface)
 		case msg.Action != nil && msg.Action.Name == "refresh":
 			go d.refresh(msg.Action.SurfaceID)
 		case msg.Action != nil && msg.Action.Name == "removeWorktree":
@@ -234,7 +242,7 @@ func (d *dowt) subscribe(s *session, name string) {
 // create is the createSurface that draws a panel afresh. Call with d.mu held.
 func (d *dowt) create(name string) map[string]any {
 	return map[string]any{"version": "1.0", "createSurface": map[string]any{
-		"surfaceId": name, "catalogId": denseCatalog, "components": d.view(name), "dataModel": map[string]any{"start": d.start},
+		"surfaceId": name, "catalogId": denseCatalog, "components": d.view(name), "dataModel": map[string]any{"start": d.start, "load": d.load},
 	}}
 }
 
@@ -490,16 +498,32 @@ func glyph(r *review, err error, dirty bool) string {
 	return "☐"
 }
 
+type badge struct {
+	Text string `json:"text"`
+	Tone string `json:"tone,omitempty"`
+}
+
+// badgedSpace is a Space as writing its badges needs it.
+type badgedSpace struct {
+	Metadata struct {
+		Name            string            `json:"name"`
+		ResourceVersion string            `json:"resourceVersion"`
+		Annotations     map[string]string `json:"annotations"`
+	} `json:"metadata"`
+	Spec struct {
+		Title      string  `json:"title"`
+		WorkingDir string  `json:"workingDir"`
+		Archived   bool    `json:"archived"`
+		Badges     []badge `json:"badges"`
+	} `json:"spec"`
+}
+
 // badge swaps our badge on every Space on dir for g, or takes it off for "",
 // and sets the Space's reviewLink to link, the review's URL, and its
 // branchNote to branch, taking either off for "". It writes nothing when that changes nothing. The resourceVersion goes with
 // the write, so a badge someone else added meanwhile isn't written over: that
 // write fails, and the next lookup tries again.
 func (d *dowt) badge(dir, g, link, branch string) {
-	type badge struct {
-		Text string `json:"text"`
-		Tone string `json:"tone,omitempty"`
-	}
 	d.mu.Lock()
 	var names []string
 	for name, sp := range d.spaces {
@@ -509,17 +533,7 @@ func (d *dowt) badge(dir, g, link, branch string) {
 	}
 	d.mu.Unlock()
 	for _, name := range names {
-		var sp struct {
-			Metadata struct {
-				ResourceVersion string            `json:"resourceVersion"`
-				Annotations     map[string]string `json:"annotations"`
-			} `json:"metadata"`
-			Spec struct {
-				WorkingDir string  `json:"workingDir"`
-				Archived   bool    `json:"archived"`
-				Badges     []badge `json:"badges"`
-			} `json:"spec"`
-		}
+		var sp badgedSpace
 		if err := d.dn.do(http.MethodGet, "spaces/"+name, nil, &sp); err != nil {
 			log.Print(err)
 			continue
@@ -580,7 +594,7 @@ func (d *dowt) newWorktree(surface, title string, s start) {
 		var name string
 		if name, err = d.newSpace(sp, path, title, cmd); err == nil {
 			d.update(dir, func(st *status) { st.note, st.made = "made Space "+name, st.made+1 })
-			d.show(surface, name)
+			d.show(surface, map[string]string{"space": name})
 			return
 		}
 	}
@@ -861,6 +875,8 @@ func (d *dowt) view(surface string) []any {
 	if _, wt := worktreeOf(dir); wt != "" {
 		buttons = append(buttons, "done")
 	}
+	loadID, loadSheet := d.loadSheet()
+	buttons = append(buttons, loadID)
 	children := []string{"head"}
 	c := []any{
 		map[string]any{"id": "head", "component": "Row", "justify": "spaceBetween", "align": "center", "children": []string{"branch", "buttons"}},
@@ -869,6 +885,7 @@ func (d *dowt) view(surface string) []any {
 	}
 	c = append(c, tool("refresh", "arrow.clockwise", "", "Refresh: ask again for the review, the branch and the worktree's state", "refresh"))
 	c = append(c, newSheet...)
+	c = append(c, loadSheet...)
 	c = append(c, d.done(st)...)
 
 	r := st.review

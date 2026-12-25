@@ -42,13 +42,18 @@ Every Space gets a small panel in the sidebar box named `details`:
     saying why, with **Remove anyway**. Safety is checked again every 30
     seconds, and once more by the removal itself.
 
-**Done** (✓), **New worktree** (+) and **Refresh** are also in dense's command palette (⌘⇧P), under
+  - **flame** opens a sheet of the tabs using the most CPU, top first, in %
+    of all the machine's cores. A click on one shows that tab and closes the
+    sheet.
+
+**Done** (✓), **New worktree** (+), **Refresh** and **CPU by tab** (the flame) are also in dense's command palette (⌘⇧P), under
 dowt, for the Space shown. A key can be bound to them in dense's config:
 
 ```ini
 keybind = cmd+shift+d=extension:dowt:removeWorktree
 keybind = cmd+shift+r=extension:dowt:refresh
 keybind = cmd+shift+n=extension:dowt:newWorktreeNow
+keybind = cmd+shift+u=extension:dowt:showLoad
 ```
 
 From a key or the palette, + opens its sheet, as a click on it does. (A dense
@@ -70,6 +75,21 @@ open, `☐` waiting on review, `■` on a merge train or in the merge queue, `�
 CI running, `☒` CI failed; `?` once the forge has failed to answer for 10
 minutes. A Space with no review, or a closed one, has no badge. dowt
 replaces only these glyphs, and leaves other badges on the Space alone.
+
+While the machine is busy, the Spaces to blame also get a `🔥`. Every 10
+seconds dowt measures how much CPU everything under each terminal uses,
+including programs that have already ended, such as a build's compilers, and
+averages that with the measures before it.
+
+- Busy is 50% of all the cores in use (`busy_percent` in the config). The 🔥
+  goes away once that falls under 35% (0.7 of the setting).
+- A Space gets it when its tabs together use at least half of what the top
+  Space's do, and at least 15% of the CPU in use. So 45 and 42 both get it; of
+  90 and 10, only the first; and nobody does when it's all a browser or a VM.
+- A program that detached itself from its terminal (a daemon, a container's
+  VM) isn't counted for any tab: it is in the sheet's "everything else".
+
+macOS only.
 
 dowt also puts the review's link on the Space, in the annotation
 `link.den.mkm.pub/review`. Paste a PR or MR link (or a page of it, such as
@@ -94,9 +114,14 @@ work on each other's worktrees.
 ## Config
 
 dowt reads `~/.config/dowt/config.toml` (`$XDG_CONFIG_HOME/dowt`, or
-`-config`), if there is one. Settings are per forge, under the forge's host,
+`-config`), if there is one. Settings, other than `busy_percent`, are per forge, under the forge's host,
 as `origin` points at it. dowt reads it again every 10 seconds, so an edit
 takes without a restart; one that doesn't parse is logged and ignored.
+
+**`busy_percent`**, at the top of the file, is how much of all the cores has to
+be in use before a Space gets a 🔥 (50 if not set):
+
+    busy_percent = 60
 
 **`web_url`** is where the panel opens that forge's reviews, instead of on
 the forge, such as a local code review tool. The review's link keeps its
